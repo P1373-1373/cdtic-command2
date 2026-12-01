@@ -1,0 +1,1281 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مرکز فرماندهی جامع، پشتیبانی ارشد و مدیریت کل سامانه WebGIS</title>
+
+  <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet" type="text/css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <script>
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: { sans: ['Vazirmatn', 'Tahoma', 'sans-serif'] }
+          }
+        }
+      };
+    }
+  </script>
+
+  <style>
+    * { box-sizing: border-box; font-family: 'Vazirmatn', Tahoma, sans-serif; }
+    body { background-color: #0b1120; color: #f8fafc; margin: 0; padding: 0; overflow-x: hidden; }
+    .glass-card { background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(148, 163, 184, 0.22); backdrop-filter: blur(12px); }
+    .leaflet-container { font-family: 'Vazirmatn', Tahoma, sans-serif !important; }
+    #masterGisMap { width: 100%; height: 480px; border-radius: 0.85rem; z-index: 1; background: #1e293b; }
+    #master3DCanvas { width: 100%; height: 420px; display: block; border-radius: 0.85rem; cursor: grab; }
+    @media print {
+      body * { visibility: hidden; }
+      #masterCartoPrintArea, #masterCartoPrintArea * { visibility: visible; }
+      #masterCartoPrintArea {
+        position: fixed; inset: 0; width: 100%; height: 100%; background: #ffffff; z-index: 99999;
+        display: flex; align-items: center; justify-content: center;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- باکس اعلان اختصاصی -->
+  <div id="cmdToast" class="fixed bottom-5 left-5 z-[9999] hidden max-w-md bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-amber-400/70 flex items-center gap-3">
+    <span id="cmdToastDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+    <p id="cmdToastMsg" class="text-xs sm:text-sm leading-relaxed"></p>
+  </div>
+
+  <!-- =====================================================================
+       درگاه ورود محرمانه پشتیبان ارشد و مالک سامانه
+  ====================================================================== -->
+  <div id="superAdminLoginGate" class="fixed inset-0 z-[8500] bg-slate-950 flex flex-col items-center justify-center p-4">
+    <div class="max-w-md w-full bg-slate-900 border-2 border-amber-500/60 rounded-3xl p-6 shadow-2xl space-y-4 text-xs">
+      <div class="text-center border-b border-slate-800 pb-4">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-400/10 border border-amber-400/40 flex items-center justify-center text-3xl mb-2">👑</div>
+        <span class="px-3 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold text-[11px]">مالکیت انحصاری و کنترل از راه دور سامانه</span>
+        <h1 class="text-lg font-black text-white mt-2">مرکز فرماندهی جامع پشتیبان ارشد WebGIS</h1>
+        <p class="text-[11px] text-slate-400 mt-1">مدیریت تمام ۴ پنل، کاربران، آپشن‌های پویا، پیام سراسری و فایل‌های مهندسی</p>
+      </div>
+
+      <form onsubmit="handleSuperAdminLogin(event)" class="space-y-3">
+        <div>
+          <label class="block font-bold text-slate-300 mb-1">شناسه پشتیبان ارشد (Root Username)</label>
+          <input type="text" id="saUser" value="advisor_root" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono focus:outline-none focus:border-amber-400">
+        </div>
+        <div>
+          <label class="block font-bold text-slate-300 mb-1">رمز عبور محرمانه (Master Key)</label>
+          <input type="password" id="saPass" value="9900" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono focus:outline-none focus:border-amber-400">
+        </div>
+        <p id="saLoginErr" class="text-rose-400 font-bold hidden">نام کاربری یا رمز عبور پشتیبان ارشد صحیح نیست.</p>
+        <button type="submit" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow-lg transition cursor-pointer">
+          ورود به اتاق فرماندهی و پشتیبانی ارشد
+        </button>
+      </form>
+
+      <button type="button" onclick="quickEnterSuperAdmin()" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-bold transition cursor-pointer">
+        ورود سریع پشتیبان ارشد (advisor_root / 9900)
+      </button>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       سربرگ و روبان کامل مرکز فرماندهی جامع پشتیبان ارشد
+  ====================================================================== -->
+  <header class="bg-slate-900 border-b-2 border-amber-500 shadow-xl sticky top-0 z-[500]">
+    <!-- نوار وضعیت بالای روبان -->
+    <div class="bg-slate-950 text-slate-300 text-[11px] px-4 sm:px-6 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="saCloudStatusText" class="text-emerald-400 font-bold">همگام‌سازی ابری با لینک کاربران (cdtic-webgis) متصل است</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="saLiveClock" class="font-mono text-amber-300 font-bold">1405/09/09 | 00:00:00</span>
+        <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">پشتیبان ارشد: advisor_root</span>
+      </div>
+    </div>
+
+    <div class="max-w-[1700px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-black text-xl shadow shrink-0">👑</div>
+        <div>
+          <h1 class="text-sm sm:text-lg font-black text-white">مرکز فرماندهی جامع پشتیبان ارشد و مدیریت یکپارچه ۴ پنل</h1>
+          <p class="text-[11px] text-slate-400">شرکت مادر تخصصی ساخت و توسعه زیربناهای حمل و نقل کشور</p>
+        </div>
+      </div>
+
+      <!-- منوی تب‌های جامع مرکز فرماندهی -->
+      <nav class="flex flex-wrap items-center gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800 text-xs">
+        <button type="button" onclick="switchCmdTab('remote')" id="cmd-tab-remote" class="cmd-nav-btn px-3 py-2 rounded-lg bg-amber-500 text-slate-950 font-black shadow cursor-pointer">🎛️ کنترل از راه دور و آپشن‌ها</button>
+        <button type="button" onclick="switchCmdTab('users')" id="cmd-tab-users" class="cmd-nav-btn px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800 font-bold cursor-pointer">👥 مدیریت یوزر و پسورد</button>
+        <button type="button" onclick="switchCmdTab('messages')" id="cmd-tab-messages" class="cmd-nav-btn px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800 font-bold flex items-center gap-1 cursor-pointer">
+          <span>💬 روبان سراسری و پیام‌ها</span>
+          <span id="cmdMsgBadge" class="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px]">0</span>
+        </button>
+        <button type="button" onclick="switchCmdTab('submissions')" id="cmd-tab-submissions" class="cmd-nav-btn px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800 font-bold flex items-center gap-1 cursor-pointer">
+          <span>📥 تمام فایل‌های ۴ پنل</span>
+          <span id="cmdSubBadge" class="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px]">0</span>
+        </button>
+        <button type="button" onclick="switchCmdTab('gis3d')" id="cmd-tab-gis3d" class="cmd-nav-btn px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800 font-bold cursor-pointer">🗺️ نقشه WebGIS و 3D</button>
+        <button type="button" onclick="switchCmdTab('contractsFin')" id="cmd-tab-contractsFin" class="cmd-nav-btn px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800 font-bold cursor-pointer">📊 قرارداد، معارضین و مالی</button>
+        <button type="button" onclick="switchCmdTab('carto')" id="cmd-tab-carto" class="cmd-nav-btn px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800 font-bold cursor-pointer">🖨️ چاپ کارتوگرافی</button>
+      </nav>
+
+      <div class="flex items-center gap-2 text-xs">
+        <button type="button" onclick="exportMasterBackupJson()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-bold cursor-pointer">پشتیبان کل دیتابیس</button>
+        <button type="button" onclick="logoutSuperAdmin()" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black shadow cursor-pointer">قفل / خروج</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- نوار وضعیت کلان لحظه‌ای -->
+  <section class="max-w-[1700px] w-full mx-auto px-4 sm:px-6 mt-4">
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+      <div class="glass-card rounded-2xl p-3.5">
+        <div class="text-slate-400">کل کاربران فعال سامانه</div>
+        <div id="kpiSaUsers" class="text-xl font-black text-white mt-1">0 کاربر</div>
+        <div class="text-[10px] text-emerald-400 mt-0.5">پیمانکار، ناظر، دفتر فنی، مدیرعامل</div>
+      </div>
+      <div class="glass-card rounded-2xl p-3.5">
+        <div class="text-slate-400">طول کل کریدور اجرایی</div>
+        <div id="kpiSaKm" class="text-xl font-black text-amber-400 mt-1">84.5 کیلومتر</div>
+        <div id="kpiSaSegs" class="text-[10px] text-slate-400 mt-0.5">۴ قطعه فعال</div>
+      </div>
+      <div class="glass-card rounded-2xl p-3.5">
+        <div class="text-slate-400">میانگین پیشرفت فیزیکی</div>
+        <div id="kpiSaProg" class="text-xl font-black text-emerald-400 mt-1">63.3%</div>
+        <div class="text-[10px] text-slate-400 mt-0.5">همگام با گزارش‌های ثبت‌شده</div>
+      </div>
+      <div class="glass-card rounded-2xl p-3.5">
+        <div class="text-slate-400">بسته‌ها و فایل‌های آپلودشده</div>
+        <div id="kpiSaFiles" class="text-xl font-black text-sky-400 mt-1">0 بسته</div>
+        <div class="text-[10px] text-slate-400 mt-0.5">قابل دانلود و ویرایش مستقیم</div>
+      </div>
+      <div class="glass-card rounded-2xl p-3.5">
+        <div class="text-slate-400">مجموع اسناد مالی ثبت‌شده</div>
+        <div id="kpiSaFinance" class="text-xl font-black text-amber-300 mt-1">1,840 م.ریال</div>
+        <div class="text-[10px] text-slate-400 mt-0.5">خروجی اکسل تفکیکی</div>
+      </div>
+      <div class="glass-card rounded-2xl p-3.5">
+        <div class="text-slate-400">آپشن‌های سفارشی از راه دور</div>
+        <div id="kpiSaOptions" class="text-xl font-black text-purple-400 mt-1">0 آپشن</div>
+        <div class="text-[10px] text-slate-400 mt-0.5">اعمال آنی روی لینک کاربران</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       بدنه اصلی مرکز فرماندهی جامع
+  ====================================================================== -->
+  <main class="max-w-[1700px] w-full mx-auto px-4 sm:px-6 py-4 flex-1 space-y-5">
+
+    <!-- *******************************************************************
+         تب ۱: کنترل از راه دور پنل‌ها، افزودن آپشن/ابزار و ویرایش ابزارهای موجود
+    ******************************************************************** -->
+    <div id="cmd-view-remote" class="cmd-tab-view space-y-4 text-xs">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-5 glass-card rounded-2xl p-5 space-y-3.5">
+          <div class="border-b border-slate-800 pb-2.5">
+            <h2 class="text-base font-black text-amber-400">افزودن آپشن، دستور یا فیلد جدید به پنل کاربران (بدون تغییر لینک)</h2>
+            <p class="text-[11px] text-slate-400 mt-0.5">هر موردی اینجا ثبت کنید بلافاصله با رفرش یا ورود بعدی کاربران در همان پنل ظاهر می‌شود.</p>
+          </div>
+
+          <form onsubmit="addRemoteOptionToPanel(event)" class="space-y-3">
+            <div>
+              <label class="block font-bold text-slate-300 mb-1">۱. پنل مقصد:</label>
+              <select id="remTargetPanel" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold">
+                <option value="contractor">🏗️ پنل پیمانکاران اجرایی</option>
+                <option value="supervisor">🛡️ پنل مهندسین مشاور ناظر</option>
+                <option value="admin">🗺️ پنل دفتر فنی شرکت ساخت</option>
+                <option value="ceo">🏛️ اتاق وضعیت مدیرعامل</option>
+                <option value="all">🌐 همه‌ی ۴ پنل سامانه</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-300 mb-1">۲. نوع آپشن / ابزار:</label>
+              <select id="remOptionType" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold">
+                <option value="upload_box">📁 بخش بارگذاری و آپلود فایل جدید (مثل HSE یا آزمایشگاه)</option>
+                <option value="form_box">📝 فرم ثبت گزارش / چک‌لیست اجرایی جدید</option>
+                <option value="checklist_box">✅ چک‌لیست تعاملی در پنل</option>
+                <option value="notice_box">📢 دستورالعمل فنی / بخشنامه ابلاغی در پنل</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-300 mb-1">۳. عنوان آپشن یا ابزار جدید *</label>
+              <input type="text" id="remOptionTitle" required placeholder="مثلاً: چک‌لیست ایمنی کارگاه (HSE) و بارگذاری مستندات" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white">
+            </div>
+            <div>
+              <label class="block font-bold text-slate-300 mb-1">۴. توضیح کوتاه یا راهنمای ابزار:</label>
+              <input type="text" id="remOptionDesc" placeholder="مثلاً: بارگذاری گزارش روزانه ایمنی و بهداشت کارگاه" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white">
+            </div>
+            <button type="submit" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow transition cursor-pointer">
+              + ایجاد ابزار در پنل و همگام‌سازی فوری
+            </button>
+          </form>
+        </div>
+
+        <div class="lg:col-span-7 space-y-4">
+          <div class="glass-card rounded-2xl p-5 space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+              <h3 class="text-sm font-black text-white">آپشن‌ها و ابزارهای تزریق‌شده از راه دور به پنل‌ها</h3>
+              <span id="remOptionsCountBadge" class="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold">0 آپشن</span>
+            </div>
+            <div id="remOptionsListContainer" class="max-h-60 overflow-y-auto space-y-2"></div>
+          </div>
+
+          <div class="glass-card rounded-2xl p-5 space-y-3">
+            <h3 class="text-sm font-black text-amber-400 border-b border-slate-800 pb-2">ویرایش ابزارهای موجود پنل‌ها و کنترل وضعیت دسترسی</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-200">زیرپنل گزارش روزانه پیمانکار</span>
+                  <input type="checkbox" id="ovCtrDailyShow" checked onchange="saveModuleOverrides()" class="w-4 h-4 accent-amber-500">
+                </div>
+                <input type="text" id="ovCtrDailyLabel" onchange="saveModuleOverrides()" value="۱. زیرپنل ارسال روزانه / دوره‌ای" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-[11px]">
+              </div>
+              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-200">بخش اسناد مالی پیمانکار</span>
+                  <input type="checkbox" id="ovCtrFinanceShow" checked onchange="saveModuleOverrides()" class="w-4 h-4 accent-amber-500">
+                </div>
+                <input type="text" id="ovCtrFinanceLabel" onchange="saveModuleOverrides()" value="۳. ارسال اسناد مالی و صورت‌وضعیت" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-[11px]">
+              </div>
+              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-200">ابزار نمایش سه‌بعدی دفتر فنی</span>
+                  <input type="checkbox" id="ovAdm3DShow" checked onchange="saveModuleOverrides()" class="w-4 h-4 accent-amber-500">
+                </div>
+                <input type="text" id="ovAdm3DLabel" onchange="saveModuleOverrides()" value="نمایش سه‌بعدی" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-[11px]">
+              </div>
+              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-200">استودیو چاپ کارتوگرافی ArcPro</span>
+                  <input type="checkbox" id="ovAdmCartoShow" checked onchange="saveModuleOverrides()" class="w-4 h-4 accent-amber-500">
+                </div>
+                <input type="text" id="ovAdmCartoLabel" onchange="saveModuleOverrides()" value="کارتوگرافی و چاپ ArcPro" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-[11px]">
+              </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-800">
+              <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+                <span class="font-bold text-slate-200">ورود پیمانکاران</span>
+                <input type="checkbox" id="lockToggleContractor" checked onchange="saveRemoteLocks()" class="w-4 h-4 accent-amber-500">
+              </label>
+              <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+                <span class="font-bold text-slate-200">ورود ناظران</span>
+                <input type="checkbox" id="lockToggleSupervisor" checked onchange="saveRemoteLocks()" class="w-4 h-4 accent-amber-500">
+              </label>
+              <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+                <span class="font-bold text-slate-200">ورود دفتر فنی</span>
+                <input type="checkbox" id="lockToggleAdmin" checked onchange="saveRemoteLocks()" class="w-4 h-4 accent-amber-500">
+              </label>
+              <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+                <span class="font-bold text-slate-200">ورود مدیرعامل</span>
+                <input type="checkbox" id="lockToggleCeo" checked onchange="saveRemoteLocks()" class="w-4 h-4 accent-amber-500">
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- *******************************************************************
+         تب ۲: مدیریت کامل نام کاربری و رمز عبور
+    ******************************************************************** -->
+    <div id="cmd-view-users" class="cmd-tab-view hidden space-y-4 text-xs">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-4 glass-card rounded-2xl p-5 space-y-3">
+          <h2 class="text-base font-black text-amber-400 border-b border-slate-800 pb-2">تعریف حساب کاربری و رمز عبور جدید</h2>
+          <form onsubmit="createMasterUserAccount(event)" class="space-y-3">
+            <div>
+              <label class="block font-bold text-slate-300 mb-1">بخش سازمانی (نقش کاربر) *</label>
+              <select id="saNewUserRole" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold">
+                <option value="contractor">پیمانکار اجرایی (پرتال پیمانکاران)</option>
+                <option value="supervisor">مهندس مشاور ناظر (پرتال نظارت)</option>
+                <option value="admin">کارشناس / مدیر دفتر فنی</option>
+                <option value="ceo">مدیرعامل / معاونت ارشد</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block font-bold text-slate-300 mb-1">نام کاربری (انگلیسی) *</label>
+                <input type="text" id="saNewUserName" required placeholder="ctr_seg6" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono">
+              </div>
+              <div>
+                <label class="block font-bold text-slate-300 mb-1">رمز عبور اختصاصی *</label>
+                <input type="text" id="saNewUserPass" required placeholder="1106" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono">
+              </div>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-300 mb-1">نام شرکت / شخص / شماره قرارداد *</label>
+              <input type="text" id="saNewUserTitle" required placeholder="شرکت راهسازی پارس (قطعه ۶)" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white">
+            </div>
+            <div>
+              <label class="block font-bold text-slate-300 mb-1">محدوده قطعه مجاز (مثلاً قطعه ۶ یا all)</label>
+              <input type="text" id="saNewUserScope" placeholder="قطعه ۶" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white">
+            </div>
+            <button type="submit" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow transition cursor-pointer">
+              + ثبت کاربر و همگام‌سازی فوری با لینک کاربران
+            </button>
+          </form>
+        </div>
+
+        <div class="lg:col-span-8 glass-card rounded-2xl p-5 space-y-3 overflow-x-auto">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+            <h3 class="text-sm font-black text-white">فهرست کل حساب‌های کاربری سامانه (قابل جستجو، تغییر رمز و حذف)</h3>
+            <input type="text" id="saUserSearch" oninput="renderMasterUsersTable()" placeholder="جستجوی نام کاربری، شرکت یا قطعه..." class="w-64 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-white">
+          </div>
+          <table class="w-full text-right border-collapse">
+            <thead>
+              <tr class="bg-slate-950 text-amber-300 border-b border-slate-800">
+                <th class="p-2.5">بخش</th>
+                <th class="p-2.5">نام کاربری</th>
+                <th class="p-2.5">رمز عبور</th>
+                <th class="p-2.5">نام شرکت / سمت</th>
+                <th class="p-2.5">قطعه مجاز</th>
+                <th class="p-2.5 text-center">تغییر رمز / حذف</th>
+              </tr>
+            </thead>
+            <tbody id="saUsersTableBody" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- *******************************************************************
+         تب ۳: ارسال پیام سراسری روی روبان پنل‌ها + مرکز پیام دوطرفه شرکت‌ها
+    ******************************************************************** -->
+    <div id="cmd-view-messages" class="cmd-tab-view hidden space-y-4 text-xs">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-5 glass-card rounded-2xl p-5 space-y-3">
+          <h2 class="text-base font-black text-amber-400 border-b border-slate-800 pb-2">ارسال پیام سراسری (روبان بالای پنل‌ها) یا پیام مستقیم به شرکت‌ها</h2>
+          <form onsubmit="sendMasterBroadcastMessage(event)" class="space-y-3">
+            <div>
+              <label class="block font-bold text-slate-300 mb-1">مخاطب پیام:</label>
+              <select id="saMsgTarget" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold">
+                <option value="all">📣 همه پنل‌ها و روبان سراسری بالای صفحه</option>
+                <option value="contractor">🏗️ پیمانکاران اجرایی</option>
+                <option value="supervisor">🛡️ مهندسین مشاور ناظر</option>
+                <option value="admin">🗺️ دفتر فنی شرکت ساخت</option>
+                <option value="ceo">🏛️ اتاق وضعیت مدیرعامل</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-300 mb-1">متن پیام یا ابلاغیه پشتیبان *</label>
+              <textarea id="saMsgText" rows="3" required placeholder="متن پیام خود را بنویسید تا روی روبان بالای پنل‌ها و صندوق پیام کاربران نمایش داده شود..." class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white"></textarea>
+            </div>
+            <button type="submit" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow transition cursor-pointer">
+              🚀 ارسال آنی پیام و نمایش در روبان پنل‌ها
+            </button>
+          </form>
+        </div>
+
+        <div class="lg:col-span-7 glass-card rounded-2xl p-5 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+            <h3 class="text-sm font-black text-white">صندوق جامع پیام‌های دریافتی از شرکت‌ها، ناظران و پیام‌های ارسالی پشتیبان</h3>
+            <button type="button" onclick="clearAllMasterMessages()" class="text-rose-400 hover:underline font-bold cursor-pointer">پاکسازی پیام‌ها</button>
+          </div>
+          <div id="saMessagesFeed" class="max-h-96 overflow-y-auto space-y-2.5"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- *******************************************************************
+         تب ۴: مشاهده، دانلود، ویرایش، عودت و تأیید تمام فایل‌های آپلودشده ۴ پنل
+    ******************************************************************** -->
+    <div id="cmd-view-submissions" class="cmd-tab-view hidden glass-card rounded-2xl p-5 space-y-3 text-xs overflow-x-auto">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div>
+          <h2 class="text-base font-black text-amber-400">کارتابل جامع تمام فایل‌های آپلودشده توسط پیمانکاران و ناظران</h2>
+          <p class="text-[11px] text-slate-400 mt-0.5">امکان دانلود مستقیم تمام فایل‌های CAD/SHP/KML/عکس/صورت‌جلسه، نمایش روی نقشه، نمایش سه‌بعدی، ویرایش، عودت یا تأیید نهایی</p>
+        </div>
+      </div>
+      <table class="w-full text-right border-collapse">
+        <thead>
+          <tr class="bg-slate-950 text-amber-300 border-b border-slate-800">
+            <th class="p-3">کد / تاریخ</th>
+            <th class="p-3">قطعه و شرکت فرستنده</th>
+            <th class="p-3">عنوان و شرح</th>
+            <th class="p-3">دانلود فایل‌های پیوست</th>
+            <th class="p-3">پیشرفت / وضعیت</th>
+            <th class="p-3 text-center">عملیات پشتیبان</th>
+          </tr>
+        </thead>
+        <tbody id="saAllSubmissionsBody" class="divide-y divide-slate-800"></tbody>
+      </table>
+    </div>
+
+    <!-- *******************************************************************
+         تب ۵: نقشه زنده WebGIS چهارحالته + نمایشگر سه‌بعدی واقعی (3D BIM)
+    ******************************************************************** -->
+    <div id="cmd-view-gis3d" class="cmd-tab-view hidden grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+      <div class="lg:col-span-7 glass-card rounded-2xl p-4 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-black text-amber-400">نقشه زنده WebGIS کریدورها، ابنیه و معارضین</h3>
+          <div class="flex gap-1">
+            <button type="button" onclick="setMasterBasemap('osm')" class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold">استاندارد</button>
+            <button type="button" onclick="setMasterBasemap('light')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white">روشن</button>
+            <button type="button" onclick="setMasterBasemap('satellite')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white">ماهواره‌ای</button>
+            <button type="button" onclick="setMasterBasemap('topo')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white">توپوگرافی</button>
+          </div>
+        </div>
+        <div id="masterGisMap"></div>
+      </div>
+
+      <div class="lg:col-span-5 glass-card rounded-2xl p-4 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-black text-amber-400">نمایشگر سه‌بعدی ابنیه فنی و مقاطع مسیر (3D BIM)</h3>
+          <select id="sa3DSelect" onchange="loadMaster3DModel(this.value)" class="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold"></select>
+        </div>
+        <div class="rounded-xl overflow-hidden bg-slate-950 border border-slate-800">
+          <canvas id="master3DCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- *******************************************************************
+         تب ۶: مدیریت قراردادها، معارضین و امور مالی + خروجی اکسل
+    ******************************************************************** -->
+    <div id="cmd-view-contractsFin" class="cmd-tab-view hidden space-y-4 text-xs">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-7 glass-card rounded-2xl p-4 overflow-x-auto space-y-2.5">
+          <div class="flex justify-between items-center">
+            <h3 class="text-sm font-black text-amber-400">بانک قراردادها و پیشرفت قطعات</h3>
+            <button type="button" onclick="exportMasterExcelReport()" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold">خروجی اکسل جامع (.xlsx)</button>
+          </div>
+          <table class="w-full text-right border-collapse">
+            <thead>
+              <tr class="bg-slate-950 text-slate-300 border-b border-slate-800">
+                <th class="p-2.5">قطعه</th>
+                <th class="p-2.5">کیلومتراژ</th>
+                <th class="p-2.5">پیمانکار</th>
+                <th class="p-2.5">مبلغ (م.ریال)</th>
+                <th class="p-2.5">پیشرفت</th>
+              </tr>
+            </thead>
+            <tbody id="saContractsBody" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+
+        <div class="lg:col-span-5 glass-card rounded-2xl p-4 overflow-x-auto space-y-2.5">
+          <h3 class="text-sm font-black text-amber-400">دفتر کل اسناد مالی و صورت‌وضعیت‌ها (قابل دانلود)</h3>
+          <table class="w-full text-right border-collapse">
+            <thead>
+              <tr class="bg-slate-950 text-slate-300 border-b border-slate-800">
+                <th class="p-2.5">قطعه</th>
+                <th class="p-2.5">شرح سند</th>
+                <th class="p-2.5">مبلغ</th>
+                <th class="p-2.5">دانلود</th>
+              </tr>
+            </thead>
+            <tbody id="saFinanceBody" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="glass-card rounded-2xl p-4 overflow-x-auto space-y-2.5">
+        <h3 class="text-sm font-black text-rose-400">پرونده‌های معارضین مسیر (ROW)</h3>
+        <table class="w-full text-right border-collapse">
+          <thead>
+            <tr class="bg-slate-950 text-slate-300 border-b border-slate-800">
+              <th class="p-2.5">کد</th>
+              <th class="p-2.5">قطعه / کیلومتراژ</th>
+              <th class="p-2.5">شرح معارض</th>
+              <th class="p-2.5">برآورد تملک</th>
+              <th class="p-2.5">وضعیت</th>
+            </tr>
+          </thead>
+          <tbody id="saConflictsBody" class="divide-y divide-slate-800"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- *******************************************************************
+         تب ۷: استودیو چاپ کارتوگرافی استاندارد (ArcGIS Pro Layout)
+    ******************************************************************** -->
+    <div id="cmd-view-carto" class="cmd-tab-view hidden grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+      <div class="lg:col-span-4 glass-card rounded-2xl p-5 space-y-3">
+        <h3 class="text-sm font-black text-amber-400 border-b border-slate-800 pb-2">تنظیمات چاپ کارتوگرافی ArcGIS Pro</h3>
+        <div>
+          <label class="block font-bold text-slate-300 mb-1">قطع استاندارد کاغذ:</label>
+          <select id="saCartoPaper" onchange="renderMasterCartoCanvas()" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold">
+            <option value="A4">A4 (210 × 297 mm)</option>
+            <option value="A3" selected>A3 (297 × 420 mm)</option>
+            <option value="A2">A2 (420 × 594 mm)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-300 mb-1">تم پس‌زمینه نقشه:</label>
+          <select id="saCartoTheme" onchange="renderMasterCartoCanvas()" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold">
+            <option value="official">مهندسی رسمی شرکت ساخت</option>
+            <option value="topo">توپوگرافی و خطوط میزان</option>
+            <option value="sat">ماهواره‌ای تیره</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-300 mb-1">عنوان شیت نقشه:</label>
+          <input type="text" id="saCartoTitle" oninput="renderMasterCartoCanvas()" value="نقشه جامع وضعیت اجرایی کریدور - تاییدیه پشتیبان ارشد" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white">
+        </div>
+        <div>
+          <label class="block font-bold text-slate-300 mb-1">مقیاس نقشه:</label>
+          <input type="text" id="saCartoScale" oninput="renderMasterCartoCanvas()" value="1:25,000" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono">
+        </div>
+        <button type="button" onclick="downloadMasterCartoPng()" class="w-full py-2.5 rounded-xl bg-amber-500 text-slate-950 font-black">دانلود تصویر باکیفیت PNG</button>
+        <button type="button" onclick="window.print()" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-black">چاپ مستقیم / ذخیره PDF</button>
+      </div>
+
+      <div class="lg:col-span-8 glass-card rounded-2xl p-4 flex items-center justify-center overflow-auto">
+        <div id="masterCartoPrintArea" class="bg-white p-2 rounded-xl">
+          <canvas id="masterCartoCanvas" class="max-w-full h-auto border border-slate-400"></canvas>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    const SHARED_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyAch8egS86oxAgsbkFOxR7eA8an70y2TwU",
+      authDomain: "cdtic-webgis.firebaseapp.com",
+      projectId: "cdtic-webgis",
+      storageBucket: "cdtic-webgis.firebasestorage.app",
+      messagingSenderId: "910154454601",
+      appId: "1:910154454601:web:f0617ffd6458b4c7599198"
+    };
+
+    const PANEL_FA_LABELS = {
+      contractor: 'پنل پیمانکاران',
+      supervisor: 'پنل ناظران',
+      admin: 'پنل دفتر فنی',
+      ceo: 'اتاق مدیرعامل',
+      all: 'همه‌ی ۴ پنل'
+    };
+
+    const OPTION_KIND_FA = {
+      upload_box: '📤 بخش آپلود فایل تعاملی',
+      form_box: '📝 فرم ثبت گزارش / فیلد جدید',
+      checklist_box: '✅ چک‌لیست تعاملی',
+      notice_box: '📢 بخشنامه / دستورالعمل'
+    };
+
+    let usersList = JSON.parse(localStorage.getItem('unified_users_v3') || 'null') || [
+      { role: 'contractor', username: 'ctr_seg1', pass: '1101', title: 'شرکت ساختمانی راه گستر غرب (قطعه ۱)', scope: 'قطعه ۱' },
+      { role: 'contractor', username: 'ctr_seg2', pass: '1102', title: 'گروه مهندسی سپهر سازه (قطعه ۲)', scope: 'قطعه ۲' },
+      { role: 'supervisor', username: 'sup_all', pass: '2205', title: 'سرپرست کل دستگاه نظارت', scope: 'all' },
+      { role: 'admin', username: 'tech_admin', pass: '3301', title: 'مدیر دفتر فنی شرکت ساخت', scope: 'all' },
+      { role: 'ceo', username: 'ceo_cdtic', pass: '4401', title: 'مدیرعامل محترم شرکت ساخت', scope: 'all' }
+    ];
+
+    let masterState = JSON.parse(localStorage.getItem('unified_master_v2') || 'null') || {
+      contracts: [
+        { id: 'CNT-01', segment: 'قطعه ۱', kmRange: 'Km 0+000 تا 22+000', company: 'شرکت ساختمانی راه گستر غرب', budget: 820, progress: 82, coords: [[34.3150, 47.0650], [34.3480, 47.1620]], color: '#10b981' },
+        { id: 'CNT-02', segment: 'قطعه ۲', kmRange: 'Km 22+000 تا 45+000', company: 'گروه مهندسی سپهر سازه', budget: 960, progress: 68, coords: [[34.3480, 47.1620], [34.3850, 47.2910]], color: '#2563eb' }
+      ],
+      structures: [
+        { id: 'STR-1', name: 'پل خاص دره سیمره', type: 'bridge', modelKey: 'bridge', km: '18+400', lat: 34.3425, lng: 47.1450, info: 'دهانه ۳۲۰ متری بتنی' }
+      ],
+      conflicts: [],
+      finance: [],
+      contractorUploads: [],
+      approvedByConsultant: [],
+      messages: [],
+      remoteOptions: [],
+      panelLocks: { contractor: true, supervisor: true, admin: true, ceo: true },
+      moduleOverrides: {}
+    };
+    if (!Array.isArray(masterState.remoteOptions)) masterState.remoteOptions = [];
+    if (!Array.isArray(masterState.messages)) masterState.messages = [];
+    if (!masterState.moduleOverrides) masterState.moduleOverrides = {};
+
+    let cloudDocRef = null;
+    let isApplyingRemote = false;
+
+    function showCmdToast(msg, isErr) {
+      const box = document.getElementById('cmdToast');
+      const dot = document.getElementById('cmdToastDot');
+      const txt = document.getElementById('cmdToastMsg');
+      if (!box || !txt) return;
+      txt.textContent = msg;
+      if (dot) dot.className = 'w-2.5 h-2.5 rounded-full shrink-0 ' + (isErr ? 'bg-rose-500' : 'bg-emerald-400');
+      box.classList.remove('hidden');
+      clearTimeout(window._cmdT);
+      window._cmdT = setTimeout(() => box.classList.add('hidden'), 4000);
+    }
+
+    // ---------------------------------------------------------------------
+    // ورود، قفل / خروج و جابه‌جایی بین تب‌ها
+    // ---------------------------------------------------------------------
+    function handleSuperAdminLogin(e) {
+      if (e) e.preventDefault();
+      const u = (document.getElementById('saUser')?.value || '').trim();
+      const p = (document.getElementById('saPass')?.value || '').trim();
+      const err = document.getElementById('saLoginErr');
+      if (u === 'advisor_root' && p === '9900') {
+        if (err) err.classList.add('hidden');
+        sessionStorage.setItem('super_admin_authed', '1');
+        document.getElementById('superAdminLoginGate').classList.add('hidden');
+        refreshAllCommandViews();
+        showCmdToast('خوش آمدید پیمان جان — مرکز فرماندهی پشتیبان ارشد فعال است.');
+      } else {
+        if (err) err.classList.remove('hidden');
+      }
+    }
+
+    function quickEnterSuperAdmin() {
+      document.getElementById('saUser').value = 'advisor_root';
+      document.getElementById('saPass').value = '9900';
+      handleSuperAdminLogin(null);
+    }
+
+    function logoutSuperAdmin() {
+      sessionStorage.removeItem('super_admin_authed');
+      document.getElementById('superAdminLoginGate').classList.remove('hidden');
+    }
+
+    function switchCmdTab(tabKey) {
+      document.querySelectorAll('.cmd-tab-view').forEach(el => el.classList.add('hidden'));
+      document.querySelectorAll('.cmd-nav-btn').forEach(btn => {
+        btn.className = 'cmd-nav-btn px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800 font-bold cursor-pointer';
+      });
+      const targetView = document.getElementById('cmd-view-' + tabKey);
+      const targetBtn = document.getElementById('cmd-tab-' + tabKey);
+      if (targetView) targetView.classList.remove('hidden');
+      if (targetBtn) {
+        targetBtn.className = 'cmd-nav-btn px-3 py-2 rounded-lg bg-amber-500 text-slate-950 font-black shadow cursor-pointer';
+      }
+
+      if (tabKey === 'gis3d') {
+        setTimeout(() => { initMasterGisMap(); initMaster3DViewer(); }, 100);
+      } else if (tabKey === 'carto') {
+        setTimeout(() => renderMasterCartoCanvas(), 80);
+      }
+    }
+
+    function syncAllToCloudAndLocal() {
+      try {
+        localStorage.setItem('unified_master_v2', JSON.stringify(masterState));
+        localStorage.setItem('unified_users_v3', JSON.stringify(usersList));
+      } catch (e) {}
+      refreshAllCommandViews();
+      pushMasterToFirebase();
+    }
+
+    // ---------------------------------------------------------------------
+    // ۱. کنترل از راه دور آپشن‌ها، ویرایش ابزارهای موجود و قفل پنل‌ها
+    // ---------------------------------------------------------------------
+    function addRemoteOptionToPanel(e) {
+      e.preventDefault();
+      const panel = document.getElementById('remTargetPanel').value;
+      const optType = document.getElementById('remOptionType').value;
+      const title = document.getElementById('remOptionTitle').value.trim();
+      const desc = document.getElementById('remOptionDesc').value.trim();
+      if (!title) return;
+
+      masterState.remoteOptions.unshift({
+        id: 'OPT-' + Date.now(),
+        panel,
+        optType,
+        title,
+        desc,
+        active: true,
+        createdAt: '1405/09/09'
+      });
+
+      document.getElementById('remOptionTitle').value = '';
+      document.getElementById('remOptionDesc').value = '';
+      syncAllToCloudAndLocal();
+      showCmdToast(`ابزار «${title}» به ${PANEL_FA_LABELS[panel] || panel} اضافه شد و آنلاین اعمال گردید.`);
+    }
+
+    function toggleRemoteOption(id) {
+      masterState.remoteOptions = masterState.remoteOptions.map(o => o.id === id ? { ...o, active: !o.active } : o);
+      syncAllToCloudAndLocal();
+      showCmdToast('وضعیت ابزار به‌روزرسانی شد.');
+    }
+
+    function deleteRemoteOption(id) {
+      masterState.remoteOptions = masterState.remoteOptions.filter(o => o.id !== id);
+      syncAllToCloudAndLocal();
+      showCmdToast('ابزار حذف شد.');
+    }
+
+    function editRemoteOptionTitle(id) {
+      const target = masterState.remoteOptions.find(o => o.id === id);
+      if (!target) return;
+      const inlineInp = document.getElementById('edit-opt-inp-' + id);
+      if (inlineInp) {
+        const val = inlineInp.value.trim();
+        if (val) target.title = val;
+        syncAllToCloudAndLocal();
+        showCmdToast('عنوان ابزار ویرایش شد.');
+      }
+    }
+
+    function saveModuleOverrides() {
+      masterState.moduleOverrides = {
+        ctrDailyShow: document.getElementById('ovCtrDailyShow').checked,
+        ctrDailyLabel: document.getElementById('ovCtrDailyLabel').value.trim() || '۱. زیرپنل ارسال روزانه / دوره‌ای',
+        ctrFinanceShow: document.getElementById('ovCtrFinanceShow').checked,
+        ctrFinanceLabel: document.getElementById('ovCtrFinanceLabel').value.trim() || '۳. ارسال اسناد مالی و صورت‌وضعیت',
+        adm3DShow: document.getElementById('ovAdm3DShow').checked,
+        adm3DLabel: document.getElementById('ovAdm3DLabel').value.trim() || 'نمایش سه‌بعدی',
+        admCartoShow: document.getElementById('ovAdmCartoShow').checked,
+        admCartoLabel: document.getElementById('ovAdmCartoLabel').value.trim() || 'کارتوگرافی و چاپ ArcPro'
+      };
+      syncAllToCloudAndLocal();
+      showCmdToast('تغییرات ابزارهای موجود پنل‌ها ذخیره و آنلاین اعمال شد.');
+    }
+
+    function saveRemoteLocks() {
+      masterState.panelLocks = {
+        contractor: document.getElementById('lockToggleContractor').checked,
+        supervisor: document.getElementById('lockToggleSupervisor').checked,
+        admin: document.getElementById('lockToggleAdmin').checked,
+        ceo: document.getElementById('lockToggleCeo').checked
+      };
+      syncAllToCloudAndLocal();
+      showCmdToast('دسترسی ورود به پنل‌ها به‌روزرسانی شد.');
+    }
+
+    function renderRemoteOptionsList() {
+      const box = document.getElementById('remOptionsListContainer');
+      const badge = document.getElementById('remOptionsCountBadge');
+      const list = masterState.remoteOptions || [];
+      if (badge) badge.textContent = `${list.length} آپشن`;
+      if (!box) return;
+
+      box.innerHTML = list.length === 0
+        ? `<p class="text-slate-400 text-center py-5">هنوز ابزار سفارشی به پنل‌ها اضافه نشده است.</p>`
+        : list.map(o => `
+          <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex-1 min-w-[200px]">
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold text-[10px]">${PANEL_FA_LABELS[o.panel] || o.panel}</span>
+                <span class="text-[10px] text-slate-400">${OPTION_KIND_FA[o.optType] || ''}</span>
+              </div>
+              <input type="text" id="edit-opt-inp-${o.id}" value="${(o.title || '').replace(/"/g, '&quot;')}" class="w-full px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white font-bold text-xs">
+              ${o.desc ? `<div class="text-[11px] text-slate-400 mt-1">${o.desc}</div>` : ''}
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="editRemoteOptionTitle('${o.id}')" class="px-2.5 py-1.5 rounded-lg bg-blue-600 text-white font-bold cursor-pointer">ذخیره عنوان</button>
+              <button type="button" onclick="toggleRemoteOption('${o.id}')" class="px-2.5 py-1.5 rounded-lg ${o.active ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-300'} font-bold cursor-pointer">${o.active ? 'فعال' : 'غیرفعال'}</button>
+              <button type="button" onclick="deleteRemoteOption('${o.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold cursor-pointer">حذف</button>
+            </div>
+          </div>
+        `).join('');
+    }
+
+    // ---------------------------------------------------------------------
+    // ۲. مدیریت کامل نام کاربری و رمز عبور
+    // ---------------------------------------------------------------------
+    function createMasterUserAccount(e) {
+      e.preventDefault();
+      const role = document.getElementById('saNewUserRole').value;
+      const username = document.getElementById('saNewUserName').value.trim();
+      const pass = document.getElementById('saNewUserPass').value.trim();
+      const title = document.getElementById('saNewUserTitle').value.trim();
+      const scope = document.getElementById('saNewUserScope').value.trim() || 'all';
+
+      if (!username || !pass || !title) return;
+      if (usersList.some(u => u.username.toLowerCase() === username.toLowerCase())) {
+        showCmdToast('این نام کاربری تکراری است.', true);
+        return;
+      }
+
+      usersList.unshift({ role, username, pass, title, scope });
+      document.getElementById('saNewUserName').value = '';
+      document.getElementById('saNewUserPass').value = '';
+      document.getElementById('saNewUserTitle').value = '';
+      document.getElementById('saNewUserScope').value = '';
+      syncAllToCloudAndLocal();
+      showCmdToast(`حساب کاربری «${username}» ایجاد و همگام شد.`);
+    }
+
+    function updateMasterUserPass(username) {
+      const inp = document.getElementById('pass-inp-' + username);
+      if (!inp || !inp.value.trim()) return;
+      const u = usersList.find(x => x.username === username);
+      if (u) {
+        u.pass = inp.value.trim();
+        syncAllToCloudAndLocal();
+        showCmdToast(`رمز عبور کاربر «${username}» تغییر کرد.`);
+      }
+    }
+
+    function deleteMasterUser(username) {
+      usersList = usersList.filter(u => u.username !== username);
+      syncAllToCloudAndLocal();
+      showCmdToast(`کاربر «${username}» حذف شد.`);
+    }
+
+    function renderMasterUsersTable() {
+      const tbody = document.getElementById('saUsersTableBody');
+      const q = (document.getElementById('saUserSearch')?.value || '').trim().toLowerCase();
+      if (!tbody) return;
+
+      const roleFa = { contractor: 'پیمانکار', supervisor: 'مشاور ناظر', admin: 'دفتر فنی', ceo: 'مدیرعامل' };
+      const rows = usersList.filter(u => !q || u.username.toLowerCase().includes(q) || u.title.toLowerCase().includes(q));
+
+      tbody.innerHTML = rows.map(u => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="p-2.5 font-bold text-amber-300">${roleFa[u.role] || u.role}</td>
+          <td class="p-2.5 font-mono font-bold text-white">${u.username}</td>
+          <td class="p-2.5"><input type="text" id="pass-inp-${u.username}" value="${u.pass}" class="w-20 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-emerald-300 font-mono text-xs"></td>
+          <td class="p-2.5 text-slate-200">${u.title}</td>
+          <td class="p-2.5 text-slate-400">${u.scope}</td>
+          <td class="p-2.5 text-center space-x-1 space-x-reverse">
+            <button type="button" onclick="updateMasterUserPass('${u.username}')" class="px-2 py-1 rounded bg-blue-600 text-white font-bold cursor-pointer">ذخیره رمز</button>
+            <button type="button" onclick="deleteMasterUser('${u.username}')" class="px-2 py-1 rounded bg-rose-600 text-white font-bold cursor-pointer">حذف</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // ---------------------------------------------------------------------
+    // ۳. ارسال پیام سراسری روی روبان پنل‌ها و مرکز پیام دوطرفه
+    // ---------------------------------------------------------------------
+    function sendMasterBroadcastMessage(e) {
+      e.preventDefault();
+      const target = document.getElementById('saMsgTarget').value;
+      const text = document.getElementById('saMsgText').value.trim();
+      if (!text) return;
+
+      const nowT = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+      const msgObj = {
+        id: 'MSG-' + Date.now(),
+        sender: 'advisor',
+        senderName: 'پشتیبان ارشد سامانه',
+        target,
+        text,
+        time: `1405/09/09 - ${nowT}`
+      };
+
+      masterState.messages.unshift(msgObj);
+      try {
+        localStorage.setItem('webgis_system_messages_v1', JSON.stringify(masterState.messages));
+      } catch (err) {}
+
+      document.getElementById('saMsgText').value = '';
+      syncAllToCloudAndLocal();
+      showCmdToast('پیام ارسال شد و روی روبان بالای پنل‌ها قرار گرفت.');
+    }
+
+    function clearAllMasterMessages() {
+      masterState.messages = [];
+      try { localStorage.setItem('webgis_system_messages_v1', '[]'); } catch (e) {}
+      syncAllToCloudAndLocal();
+      showCmdToast('پیام‌ها پاکسازی شدند.');
+    }
+
+    function renderMasterMessages() {
+      const feed = document.getElementById('saMessagesFeed');
+      const badge = document.getElementById('cmdMsgBadge');
+      const list = masterState.messages || [];
+      if (badge) badge.textContent = list.length;
+      if (!feed) return;
+
+      feed.innerHTML = list.length === 0
+        ? `<p class="text-slate-400 text-center py-6">پیامی ثبت نشده است.</p>`
+        : list.map(m => `
+          <div class="p-3 rounded-xl bg-slate-950 border ${m.sender === 'advisor' ? 'border-amber-500/40' : 'border-sky-500/40'} space-y-1">
+            <div class="flex justify-between text-[11px]">
+              <span class="font-bold text-amber-300">${m.sender === 'advisor' ? '📣 ارسالی پشتیبان به: ' + (PANEL_FA_LABELS[m.target] || m.target) : '📩 دریافتی از: ' + (m.senderName || m.sender)}</span>
+              <span class="font-mono text-slate-400">${m.time || ''}</span>
+            </div>
+            <p class="text-slate-200 leading-relaxed">${m.text}</p>
+          </div>
+        `).join('');
+    }
+
+    // ---------------------------------------------------------------------
+    // ۴. مشاهده، دانلود، تأیید یا عودت تمام فایل‌های آپلودشده ۴ پنل
+    // ---------------------------------------------------------------------
+    function downloadStoredFile(fileName, dataUrl) {
+      const a = document.createElement('a');
+      a.download = fileName || 'webgis_file.txt';
+      a.href = dataUrl || ('data:text/plain;charset=utf-8,' + encodeURIComponent(`فایل ثبت‌شده در سامانه WebGIS:\n${fileName}`));
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showCmdToast(`دانلود فایل «${fileName}» آغاز شد.`);
+    }
+
+    function renderMasterSubmissions() {
+      const tbody = document.getElementById('saAllSubmissionsBody');
+      const badge = document.getElementById('cmdSubBadge');
+      const all = [...(masterState.contractorUploads || [])];
+      (masterState.approvedByConsultant || []).forEach(a => {
+        if (!all.some(x => x.id === a.id)) all.push(a);
+      });
+      if (badge) badge.textContent = all.length;
+      if (!tbody) return;
+
+      tbody.innerHTML = all.length === 0
+        ? `<tr><td colspan="6" class="p-6 text-center text-slate-400">هنوز فایلی از سوی پیمانکاران یا ناظران بارگذاری نشده است.</td></tr>`
+        : all.map(item => {
+          const files = item.downloadableFiles || (item.files || []).map(n => ({ label: 'فایل', name: n, data: '' }));
+          const filesHtml = files.map(f => `
+            <button type="button" onclick="downloadStoredFile('${(f.name || '').replace(/'/g, '')}', '${f.data || ''}')" class="px-2 py-0.5 m-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-mono text-[10px] cursor-pointer">
+              ⬇ ${f.label}: ${f.name}
+            </button>
+          `).join('');
+
+          return `
+            <tr class="hover:bg-slate-800/40">
+              <td class="p-3 font-mono">${item.id}<br><span class="text-slate-400">${item.time}</span></td>
+              <td class="p-3"><b class="text-white">${item.segment}</b><br><span class="text-slate-400">${item.company}</span></td>
+              <td class="p-3"><b class="text-amber-300">${item.title}</b><br><span class="text-slate-400">${item.workItem || ''}</span></td>
+              <td class="p-3">${filesHtml}</td>
+              <td class="p-3"><b class="text-emerald-400">${item.progress}%</b><br><span class="text-[10px] text-slate-300">${item.status}</span></td>
+              <td class="p-3 text-center space-y-1">
+                <button type="button" onclick="masterApproveSub('${item.id}')" class="block w-full px-2.5 py-1 rounded bg-emerald-600 text-white font-bold cursor-pointer">تأیید نهایی</button>
+                <button type="button" onclick="masterReturnSub('${item.id}')" class="block w-full px-2.5 py-1 rounded bg-rose-600 text-white font-bold cursor-pointer">عودت اصلاح</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+    }
+
+    function masterApproveSub(id) {
+      const item = masterState.contractorUploads.find(x => x.id === id);
+      if (!item) return;
+      item.status = 'تأیید نهایی پشتیبان و دفتر فنی';
+      if (!masterState.approvedByConsultant.some(a => a.id === id)) masterState.approvedByConsultant.unshift(item);
+      syncAllToCloudAndLocal();
+      showCmdToast('بسته فنی تأیید نهایی شد.');
+    }
+
+    function masterReturnSub(id) {
+      const item = masterState.contractorUploads.find(x => x.id === id);
+      if (!item) return;
+      item.status = 'عودت جهت اصلاح پیمانکار';
+      item.supervisorNote = 'بازبینی و ارسال مجدد طبق دستور پشتیبانی فنی';
+      syncAllToCloudAndLocal();
+      showCmdToast('بسته جهت اصلاح به پیمانکار عودت داده شد.');
+    }
+
+    // ---------------------------------------------------------------------
+    // ۵. نقشه WebGIS و نمایشگر سه‌بعدی (3D BIM)
+    // ---------------------------------------------------------------------
+    let mMap = null, mBaseLayers = {}, mActiveBase = null, mOverlay = null;
+    let mScene, mCam, mRen, mGrp;
+
+    function initMasterGisMap() {
+      if (!mMap && typeof L !== 'undefined') {
+        mMap = L.map('masterGisMap', { center: [34.415, 47.345], zoom: 10 });
+        mBaseLayers = {
+          osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }),
+          light: L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { maxZoom: 19 }),
+          satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 }),
+          topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17 })
+        };
+        mActiveBase = mBaseLayers.osm.addTo(mMap);
+        mOverlay = L.layerGroup().addTo(mMap);
+      }
+      if (mMap && mOverlay) {
+        mMap.invalidateSize();
+        mOverlay.clearLayers();
+        (masterState.contracts || []).forEach(c => {
+          if (c.coords?.length >= 2) {
+            L.polyline(c.coords, { color: c.color || '#f59e0b', weight: 6 }).addTo(mOverlay)
+              .bindPopup(`<b>${c.segment}</b><br>${c.company}<br>پیشرفت: ${c.progress}%`);
+          }
+        });
+        (masterState.structures || []).forEach(s => {
+          L.circleMarker([s.lat, s.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#f59e0b', fillOpacity: 1 })
+            .addTo(mOverlay).bindPopup(`<b>${s.name}</b><br>${s.info}`);
+        });
+        (masterState.conflicts || []).forEach(cf => {
+          L.circleMarker([cf.lat, cf.lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#e11d48', fillOpacity: 1 })
+            .addTo(mOverlay).bindPopup(`<b>معارض:</b> ${cf.title}`);
+        });
+      }
+    }
+
+    function setMasterBasemap(key) {
+      if (!mMap || !mBaseLayers[key]) return;
+      if (mActiveBase) mMap.removeLayer(mActiveBase);
+      mActiveBase = mBaseLayers[key].addTo(mMap);
+    }
+
+    function initMaster3DViewer() {
+      const canvas = document.getElementById('master3DCanvas');
+      if (!canvas || typeof THREE === 'undefined') return;
+      if (!mScene) {
+        mScene = new THREE.Scene();
+        mScene.background = new THREE.Color(0x020617);
+        const w = canvas.parentElement.clientWidth || 520;
+        mCam = new THREE.PerspectiveCamera(45, w / 420, 0.1, 1000);
+        mCam.position.set(16, 13, 18);
+        mCam.lookAt(0, 0, 0);
+        mRen = new THREE.WebGLRenderer({ canvas, antialias: true });
+        mRen.setSize(w, 420);
+        mScene.add(new THREE.AmbientLight(0xffffff, 0.75));
+        const dl = new THREE.DirectionalLight(0xfffbeb, 1);
+        dl.position.set(20, 30, 20);
+        mScene.add(dl);
+        mScene.add(new THREE.GridHelper(50, 25, 0x334155, 0x1e293b));
+        mGrp = new THREE.Group();
+        mScene.add(mGrp);
+        const loop = () => {
+          requestAnimationFrame(loop);
+          if (mGrp) mGrp.rotation.y += 0.005;
+          if (mRen && mScene && mCam) mRen.render(mScene, mCam);
+        };
+        loop();
+      }
+      const sel = document.getElementById('sa3DSelect');
+      if (sel) {
+        sel.innerHTML = (masterState.structures || []).map(s => `<option value="${s.modelKey}">${s.name}</option>`).join('') +
+          `<option value="segment">مقطع سه‌بعدی روسازی و شانه خاکی</option>`;
+      }
+      loadMaster3DModel('bridge');
+    }
+
+    function loadMaster3DModel(type) {
+      if (!mGrp) return;
+      while (mGrp.children.length > 0) mGrp.remove(mGrp.children[0]);
+      if (type === 'bridge') {
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(24, 0.9, 6), new THREE.MeshStandardMaterial({ color: 0xcbd5e1 }));
+        deck.position.y = 3; mGrp.add(deck);
+        [-7, -2.3, 2.3, 7].forEach(x => {
+          const p = new THREE.Mesh(new THREE.BoxGeometry(1.2, 6, 4.4), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+          p.position.set(x, 0, 0); mGrp.add(p);
+        });
+      } else if (type === 'tunnel') {
+        const mt = new THREE.Mesh(new THREE.ConeGeometry(12, 11, 6), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+        mt.position.set(0, 2.5, -2); mGrp.add(mt);
+      } else {
+        const l1 = new THREE.Mesh(new THREE.BoxGeometry(14, 1.3, 16), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+        l1.position.y = -1.5; mGrp.add(l1);
+        const l2 = new THREE.Mesh(new THREE.BoxGeometry(11, 0.7, 14), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+        l2.position.y = -0.3; mGrp.add(l2);
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // ۶ و ۷. قراردادها، مالی، کارتوگرافی و پشتیبان‌گیری
+    // ---------------------------------------------------------------------
+    function renderContractsFinanceAndCarto() {
+      const cBody = document.getElementById('saContractsBody');
+      if (cBody) {
+        cBody.innerHTML = (masterState.contracts || []).map(c => `
+          <tr>
+            <td class="p-2.5 font-black text-white">${c.segment}</td>
+            <td class="p-2.5 font-mono text-slate-400">${c.kmRange}</td>
+            <td class="p-2.5 text-slate-200">${c.company}</td>
+            <td class="p-2.5 font-bold text-amber-300">${Number(c.budget).toLocaleString()}</td>
+            <td class="p-2.5 font-black text-emerald-400">${c.progress}%</td>
+          </tr>
+        `).join('');
+      }
+
+      const fBody = document.getElementById('saFinanceBody');
+      if (fBody) {
+        fBody.innerHTML = (masterState.finance || []).map(f => `
+          <tr>
+            <td class="p-2.5 font-bold text-white">${f.segment}</td>
+            <td class="p-2.5 text-slate-300">${f.desc}</td>
+            <td class="p-2.5 font-black text-amber-300">${Number(f.amount).toLocaleString()}</td>
+            <td class="p-2.5"><button type="button" onclick="downloadStoredFile('${(f.fileName || 'doc.pdf').replace(/'/g, '')}', '${f.fileData || ''}')" class="text-sky-400 underline font-mono cursor-pointer">⬇ دانلود</button></td>
+          </tr>
+        `).join('');
+      }
+
+      const cfBody = document.getElementById('saConflictsBody');
+      if (cfBody) {
+        cfBody.innerHTML = (masterState.conflicts || []).map(cf => `
+          <tr>
+            <td class="p-2.5 font-mono text-rose-400">${cf.id}</td>
+            <td class="p-2.5 font-bold text-white">${cf.segment} (${cf.km})</td>
+            <td class="p-2.5 text-slate-200">${cf.title}</td>
+            <td class="p-2.5 font-bold text-amber-300">${cf.cost} م.ریال</td>
+            <td class="p-2.5 text-emerald-400">${cf.status}</td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    function renderMasterCartoCanvas() {
+      const canvas = document.getElementById('masterCartoCanvas');
+      if (!canvas) return;
+      const paper = document.getElementById('saCartoPaper')?.value || 'A3';
+      const theme = document.getElementById('saCartoTheme')?.value || 'official';
+      const title = document.getElementById('saCartoTitle')?.value || 'نقشه جامع وضعیت اجرایی';
+      const scaleTxt = document.getElementById('saCartoScale')?.value || '1:25,000';
+
+      const dims = { A4: [900, 636], A3: [1060, 750], A2: [1180, 835] }[paper] || [1060, 750];
+      canvas.width = dims[0];
+      canvas.height = dims[1];
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, dims[0], dims[1]);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(12, 12, dims[0] - 24, dims[1] - 24);
+
+      ctx.fillStyle = theme === 'topo' ? '#14532d' : theme === 'sat' ? '#0f172a' : '#003b73';
+      ctx.fillRect(16, 16, dims[0] - 32, 62);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 16px Vazirmatn, Tahoma, sans-serif';
+      ctx.fillText(title, dims[0] - 30, 44);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '11px Vazirmatn, Tahoma, sans-serif';
+      ctx.fillText(`شرکت ساخت و توسعه زیربناهای حمل و نقل کشور | قطع استاندارد: ${paper} | مقیاس: ${scaleTxt}`, dims[0] - 30, 66);
+
+      ctx.fillStyle = theme === 'topo' ? '#ecfdf5' : theme === 'sat' ? '#1e293b' : '#f8fafc';
+      ctx.fillRect(28, 92, dims[0] - 56, dims[1] - 130);
+      ctx.strokeStyle = '#64748b';
+      ctx.strokeRect(28, 92, dims[0] - 56, dims[1] - 130);
+
+      (masterState.contracts || []).forEach((c, idx) => {
+        ctx.strokeStyle = c.color || '#2563eb';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(100 + idx * 180, 450 - idx * 60);
+        ctx.lineTo(280 + idx * 180, 390 - idx * 60);
+        ctx.stroke();
+        ctx.fillStyle = theme === 'sat' ? '#facc15' : '#0f172a';
+        ctx.font = 'bold 12px Vazirmatn, Tahoma, sans-serif';
+        ctx.fillText(`${c.segment} (${c.progress}%)`, 240 + idx * 180, 375 - idx * 60);
+      });
+    }
+
+    function downloadMasterCartoPng() {
+      renderMasterCartoCanvas();
+      const canvas = document.getElementById('masterCartoCanvas');
+      const a = document.createElement('a');
+      a.download = `نقشه_کارتابل_پشتیبان_${Date.now()}.png`;
+      a.href = canvas.toDataURL('image/png', 1.0);
+      a.click();
+    }
+
+    function exportMasterExcelReport() {
+      if (typeof XLSX === 'undefined') return;
+      const wb = XLSX.utils.book_new();
+      const rows = (masterState.contracts || []).map((c, i) => ({
+        'ردیف': i + 1, 'قطعه': c.segment, 'کیلومتراژ': c.kmRange, 'پیمانکار': c.company, 'مبلغ': c.budget, 'پیشرفت (%)': c.progress
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'گزارش_جامع');
+      XLSX.writeFile(wb, 'گزارش_فرماندهی_پشتیبان_WebGIS.xlsx');
+    }
+
+    function exportMasterBackupJson() {
+      const a = document.createElement('a');
+      a.href = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify({ masterState, usersList }, null, 2));
+      a.download = `CDTIC_Full_Cloud_Backup_${Date.now()}.json`;
+      a.click();
+      showCmdToast('نسخه پشتیبان کامل از کل کاربران و داده‌های سامانه دانلود شد.');
+    }
+
+    function refreshAllCommandViews() {
+      const totalKm = masterState.contracts.length > 4 ? (84.5 + (masterState.contracts.length - 4) * 22).toFixed(1) : '84.5';
+      const avgProg = masterState.contracts.length ? (masterState.contracts.reduce((a, c) => a + Number(c.progress), 0) / masterState.contracts.length).toFixed(1) : 0;
+      const totalPaid = (masterState.finance || []).reduce((a, f) => a + Number(f.amount), 0);
+
+      document.getElementById('kpiSaUsers').textContent = `${usersList.length} کاربر`;
+      document.getElementById('kpiSaKm').textContent = `${totalKm} کیلومتر`;
+      document.getElementById('kpiSaSegs').textContent = `${masterState.contracts.length} قطعه فعال`;
+      document.getElementById('kpiSaProg').textContent = `${avgProg}%`;
+      document.getElementById('kpiSaFiles').textContent = `${(masterState.contractorUploads || []).length} بسته`;
+      document.getElementById('kpiSaFinance').textContent = `${totalPaid.toLocaleString()} م.ریال`;
+      document.getElementById('kpiSaOptions').textContent = `${(masterState.remoteOptions || []).length} آپشن`;
+
+      if (masterState.panelLocks) {
+        document.getElementById('lockToggleContractor').checked = masterState.panelLocks.contractor !== false;
+        document.getElementById('lockToggleSupervisor').checked = masterState.panelLocks.supervisor !== false;
+        document.getElementById('lockToggleAdmin').checked = masterState.panelLocks.admin !== false;
+        document.getElementById('lockToggleCeo').checked = masterState.panelLocks.ceo !== false;
+      }
+
+      const ov = masterState.moduleOverrides || {};
+      document.getElementById('ovCtrDailyShow').checked = ov.ctrDailyShow !== false;
+      if (ov.ctrDailyLabel) document.getElementById('ovCtrDailyLabel').value = ov.ctrDailyLabel;
+      document.getElementById('ovCtrFinanceShow').checked = ov.ctrFinanceShow !== false;
+      if (ov.ctrFinanceLabel) document.getElementById('ovCtrFinanceLabel').value = ov.ctrFinanceLabel;
+      document.getElementById('ovAdm3DShow').checked = ov.adm3DShow !== false;
+      if (ov.adm3DLabel) document.getElementById('ovAdm3DLabel').value = ov.adm3DLabel;
+      document.getElementById('ovAdmCartoShow').checked = ov.admCartoShow !== false;
+      if (ov.admCartoLabel) document.getElementById('ovAdmCartoLabel').value = ov.admCartoLabel;
+
+      renderRemoteOptionsList();
+      renderMasterUsersTable();
+      renderMasterMessages();
+      renderMasterSubmissions();
+      renderContractsFinanceAndCarto();
+    }
+
+    async function initSuperAdminCloudSync() {
+      try {
+        const { initializeApp } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js');
+        const { getAuth, signInAnonymously } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js');
+        const { getFirestore, doc, onSnapshot } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+
+        const fbApp = initializeApp(SHARED_FIREBASE_CONFIG);
+        const auth = getAuth(fbApp);
+        const db = getFirestore(fbApp);
+        await signInAnonymously(auth);
+        if (!auth.currentUser) return;
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'ministry-webgis-default';
+        cloudDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'webgis_sync', 'unified_portal_state');
+
+        onSnapshot(cloudDocRef, (snap) => {
+          if (!snap.exists()) {
+            pushMasterToFirebase();
+            return;
+          }
+          const data = snap.data();
+          isApplyingRemote = true;
+          if (data.usersJson) {
+            usersList = JSON.parse(data.usersJson);
+            localStorage.setItem('unified_users_v3', data.usersJson);
+          }
+          if (data.masterJson) {
+            masterState = JSON.parse(data.masterJson);
+            if (!Array.isArray(masterState.remoteOptions)) masterState.remoteOptions = [];
+            if (!Array.isArray(masterState.messages)) masterState.messages = [];
+            localStorage.setItem('unified_master_v2', data.masterJson);
+          }
+          refreshAllCommandViews();
+          isApplyingRemote = false;
+        }, (err) => console.warn('Cloud listener:', err));
+      } catch (err) {
+        console.warn('Cloud fallback:', err);
+      }
+    }
+
+    async function pushMasterToFirebase() {
+      if (!cloudDocRef || isApplyingRemote) return;
+      try {
+        const { setDoc } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+        await setDoc(cloudDocRef, {
+          masterJson: JSON.stringify(masterState),
+          usersJson: JSON.stringify(usersList),
+          updatedAt: Date.now()
+        }, { merge: true });
+      } catch (e) {
+        console.warn('Cloud push warning:', e);
+      }
+    }
+
+    window.onload = function() {
+      setInterval(() => {
+        const el = document.getElementById('saLiveClock');
+        if (el) el.textContent = `1405/09/09 | ${new Date().toLocaleTimeString('en-GB', { hour12: false })}`;
+      }, 1000);
+
+      if (sessionStorage.getItem('super_admin_authed') === '1') {
+        document.getElementById('superAdminLoginGate').classList.add('hidden');
+      }
+      refreshAllCommandViews();
+      initSuperAdminCloudSync();
+    };
+  </script>
+</body>
+</html>
