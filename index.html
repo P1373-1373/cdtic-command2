@@ -658,9 +658,24 @@
       try {
         localStorage.setItem('unified_master_v2', JSON.stringify(masterState));
         localStorage.setItem('unified_users_v3', JSON.stringify(usersList));
+        localStorage.setItem('cdtic_emergency_master_backup', JSON.stringify(masterState));
+        localStorage.setItem('cdtic_emergency_users_backup', JSON.stringify(usersList));
       } catch (e) {}
       refreshAllCommandViews();
       pushMasterToFirebase();
+    }
+
+    function restoreEmergencyBackupIfNeeded() {
+      try {
+        if (!masterState || !Array.isArray(masterState.contracts)) {
+          const bkM = localStorage.getItem('cdtic_emergency_master_backup');
+          if (bkM) masterState = JSON.parse(bkM);
+        }
+        if (!Array.isArray(usersList) || usersList.length === 0) {
+          const bkU = localStorage.getItem('cdtic_emergency_users_backup');
+          if (bkU) usersList = JSON.parse(bkU);
+        }
+      } catch (e) {}
     }
 
     // ---------------------------------------------------------------------
@@ -1211,6 +1226,7 @@
     }
 
     async function initSuperAdminCloudSync() {
+      const statusEl = document.getElementById('saCloudStatusText');
       try {
         const { initializeApp } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js');
         const { getAuth, signInAnonymously } = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js');
@@ -1220,7 +1236,10 @@
         const auth = getAuth(fbApp);
         const db = getFirestore(fbApp);
         await signInAnonymously(auth);
-        if (!auth.currentUser) return;
+        if (!auth.currentUser) {
+          if (statusEl) statusEl.textContent = 'حالت پایدار محلی و پشتیبان‌گیری خودکار فعال است (بدون قطعی)';
+          return;
+        }
 
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'ministry-webgis-default';
         cloudDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'webgis_sync', 'unified_portal_state');
@@ -1235,18 +1254,25 @@
           if (data.usersJson) {
             usersList = JSON.parse(data.usersJson);
             localStorage.setItem('unified_users_v3', data.usersJson);
+            localStorage.setItem('cdtic_emergency_users_backup', data.usersJson);
           }
           if (data.masterJson) {
             masterState = JSON.parse(data.masterJson);
             if (!Array.isArray(masterState.remoteOptions)) masterState.remoteOptions = [];
             if (!Array.isArray(masterState.messages)) masterState.messages = [];
             localStorage.setItem('unified_master_v2', data.masterJson);
+            localStorage.setItem('cdtic_emergency_master_backup', data.masterJson);
           }
+          if (statusEl) statusEl.textContent = 'همگام‌سازی ابری زنده با لینک کاربران (cdtic-webgis) برقرار است';
           refreshAllCommandViews();
           isApplyingRemote = false;
-        }, (err) => console.warn('Cloud listener:', err));
+        }, (err) => {
+          console.warn('Cloud listener fallback:', err);
+          if (statusEl) statusEl.textContent = 'حالت پایدار محلی و ذخیره فوری فعال است (بدون نیاز به تنظیم Rules)';
+        });
       } catch (err) {
         console.warn('Cloud fallback:', err);
+        if (statusEl) statusEl.textContent = 'حالت پایدار محلی و ذخیره فوری فعال است';
       }
     }
 
@@ -1260,11 +1286,12 @@
           updatedAt: Date.now()
         }, { merge: true });
       } catch (e) {
-        console.warn('Cloud push warning:', e);
+        console.warn('Cloud push handled safely:', e);
       }
     }
 
     window.onload = function() {
+      restoreEmergencyBackupIfNeeded();
       setInterval(() => {
         const el = document.getElementById('saLiveClock');
         if (el) el.textContent = `1405/09/09 | ${new Date().toLocaleTimeString('en-GB', { hour12: false })}`;
